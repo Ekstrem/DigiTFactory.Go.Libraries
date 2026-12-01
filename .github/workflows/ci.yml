@@ -111,15 +111,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      DTF_TEST_MONGO: mongodb://root:root@127.0.0.1:27017/admin?replicaSet=rs0&directConnection=true
+      DTF_TEST_MONGO: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
     steps:
       - uses: actions/checkout@v4
       - name: Start MongoDB with replica set and wait for primary
         shell: bash
         run: |
-          docker run -d --name dtf-mongo --network host -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=root mongo:7 mongod --replSet rs0 --bind_ip_all
+          docker run -d --name dtf-mongo --network host mongo:7 mongod --replSet rs0 --bind_ip_all
           for attempt in {1..60}; do
-            if docker exec dtf-mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1; then
+            if docker exec dtf-mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1; then
               break
             fi
             if ! docker inspect --format='{{.State.Running}}' dtf-mongo | grep -q true; then
@@ -129,14 +129,14 @@ jobs:
             fi
             sleep 1
           done
-          docker exec dtf-mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'try { rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]}); } catch (e) { if (!e.message.includes("already initialized")) { throw e; } }'
+          docker exec dtf-mongo mongosh --quiet --eval 'try { rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]}); } catch (e) { if (!e.message.includes("already initialized")) { throw e; } }'
           for attempt in {1..60}; do
-            if docker exec dtf-mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'rs.status().myState === 1' | grep -q true; then
+            if docker exec dtf-mongo mongosh --quiet --eval 'rs.status().myState === 1' | grep -q true; then
               break
             fi
             sleep 1
           done
-          docker exec dtf-mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'if (rs.status().myState !== 1) { quit(1); }'
+          docker exec dtf-mongo mongosh --quiet --eval 'if (rs.status().myState !== 1) { quit(1); }'
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
