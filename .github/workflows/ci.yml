@@ -122,6 +122,11 @@ jobs:
             if docker exec dtf-mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1; then
               break
             fi
+            if ! docker inspect --format='{{.State.Running}}' dtf-mongo | grep -q true; then
+              echo 'MongoDB exited during startup:'
+              docker logs dtf-mongo
+              exit 1
+            fi
             sleep 1
           done
           docker exec dtf-mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'try { rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]}); } catch (e) { if (!e.message.includes("already initialized")) { throw e; } }'
@@ -137,9 +142,13 @@ jobs:
           go-version-file: go.mod
       - name: Run real MongoDB contract suite
         run: go test -tags=integration -count=1 ./commandrepository/mongo
-      - name: Remove disposable MongoDB container
+      - name: Diagnose and remove disposable MongoDB container
         if: always()
-        run: docker rm -f dtf-mongo
+        shell: bash
+        run: |
+          docker ps -a --filter "name=^dtf-mongo$"
+          docker logs dtf-mongo || true
+          docker rm -f dtf-mongo
 
   kafka-integration:
     runs-on: ubuntu-latest
