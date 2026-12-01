@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/gocql/gocql"
+	"github.com/google/uuid"
 )
 
 // The small driver interfaces keep all CQL and bind behavior unit-testable.
@@ -77,4 +78,10 @@ func (q gocqlQueryAdapter) MapScanCAS(dest map[string]any) (bool, error) {
 
 func (q gocqlQueryAdapter) ScanCAS(dest ...any) (bool, error) {
 	return q.query.ScanCAS(dest...)
+}
+
+// cqlUUID converts explicitly at the driver boundary: gocql does not marshal
+// google/uuid.UUID directly as a CQL uuid value.
+func cqlUUID(id uuid.UUID) gocql.UUID {
+	return gocql.UUID(id)
 }

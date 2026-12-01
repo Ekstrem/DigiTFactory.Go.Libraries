@@ -25,7 +25,7 @@ func TestUpsertUsesCompletePhysicalKeyAndPreservesJSON(t *testing.T) {
 		t.Fatalf("UpsertAsync: %v", err)
 	}
 	assertCQL(t, query.statement, `INSERT INTO "read_models"."projections" (model_type, id, data, version, updated_at) VALUES (?, ?, ?, NULL, toTimestamp(now()))`)
-	if len(query.values) != 3 || query.values[0] != "messages" || query.values[1] != model.ID {
+	if len(query.values) != 3 || query.values[0] != "messages" || query.values[1] != cqlUUID(model.ID) {
 		t.Fatalf("bind values = %#v, want model type and id", query.values)
 	}
 	var decoded contractModel
@@ -50,7 +50,7 @@ func TestDeleteUsesCompletePhysicalKey(t *testing.T) {
 			t.Fatalf("DeleteAsync(%s): %v", modelType, err)
 		}
 		assertCQL(t, query.statement, `DELETE FROM "read_models"."projections" WHERE model_type = ? AND id = ?`)
-		if !reflect.DeepEqual(query.values, []any{modelType, sharedID}) {
+		if !reflect.DeepEqual(query.values, []any{modelType, cqlUUID(sharedID)}) {
 			t.Errorf("delete %s values = %#v", modelType, query.values)
 		}
 	}
@@ -124,7 +124,7 @@ func TestVersionedInsertUsesLWTAndSerialConsistency(t *testing.T) {
 	if insert.serialConsistency != gocql.LocalSerial {
 		t.Errorf("serial consistency = %v", insert.serialConsistency)
 	}
-	if len(insert.values) != 4 || insert.values[0] != "messages" || insert.values[1] != model.ID || insert.values[3] != int64(3) {
+	if len(insert.values) != 4 || insert.values[0] != "messages" || insert.values[1] != cqlUUID(model.ID) || insert.values[3] != int64(3) {
 		t.Errorf("insert values = %#v", insert.values)
 	}
 }
@@ -143,7 +143,7 @@ func TestVersionedExistingRowUsesAtomicCompareAndSet(t *testing.T) {
 	if update.serialConsistency != gocql.LocalSerial {
 		t.Errorf("serial consistency = %v", update.serialConsistency)
 	}
-	if len(update.values) != 5 || update.values[1] != int64(4) || update.values[2] != "messages" || update.values[3] != model.ID || update.values[4] != int64(4) {
+	if len(update.values) != 5 || update.values[1] != int64(4) || update.values[2] != "messages" || update.values[3] != cqlUUID(model.ID) || update.values[4] != int64(4) {
 		t.Errorf("update values = %#v", update.values)
 	}
 }

@@ -141,5 +141,3 @@ func jsonRow(data *string) func(dest ...any) error {
 		return nil
 	}
 }
-
-func stringPointer(value string) *string { return &value }

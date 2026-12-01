@@ -268,8 +268,8 @@ func TestConsumerPollBatchFailuresRemainUnprocessedAndReturnErrors(t *testing.T)
 		wantHandler int
 	}{
 		{
-			name:     "deserialize",
-			envelope: newConsumerTestEnvelope(),
+			name:      "deserialize",
+			envelope:  newConsumerTestEnvelope(),
 			subscribe: true,
 			handler: func(context.Context, *events.DomainEvent) error {
 				t.Error("handler called for malformed envelope")

@@ -21,6 +21,8 @@ var (
 	_ RebuildProjector                  = (*rebuildFakeProjector)(nil)
 )
 
+var nilRebuildContext context.Context
+
 func TestRebuildMatchesIncrementalApplyDeepSnapshot(t *testing.T) {
 	events := rebuildTestEvents()
 	filtered := rebuildEventsInContext(events, "Chat")
@@ -243,7 +245,7 @@ func TestNewRebuildServiceValidatesDependenciesAndConfig(t *testing.T) {
 	if service.config.BatchSize != DefaultRebuildBatchSize {
 		t.Fatalf("default batch size = %d, want %d", service.config.BatchSize, DefaultRebuildBatchSize)
 	}
-	if err := service.RebuildAsync(nil); err == nil {
+	if err := service.RebuildAsync(nilRebuildContext); err == nil {
 		t.Fatal("RebuildAsync accepted a nil context")
 	}
 }
@@ -292,7 +294,7 @@ func TestNewPostgresBatchEventReaderValidatesInput(t *testing.T) {
 	if _, err := reader.ReadBatch(context.Background(), nil, "", MaxRebuildBatchSize+1); err == nil {
 		t.Fatal("ReadBatch accepted an excessive limit")
 	}
-	if _, err := reader.ReadBatch(nil, nil, "", 1); err == nil {
+	if _, err := reader.ReadBatch(nilRebuildContext, nil, "", 1); err == nil {
 		t.Fatal("ReadBatch accepted nil context")
 	}
 }

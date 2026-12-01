@@ -44,7 +44,7 @@ func (r *ReadRepository[T]) GetByIDAsync(ctx context.Context, id uuid.UUID) (T, 
 	}
 	statement := fmt.Sprintf(`SELECT data FROM %s WHERE model_type = ? AND id = ?`, table)
 	var data *string
-	if err := r.session.Query(statement, r.modelType, id).WithContext(ctx).Scan(&data); err != nil {
+	if err := r.session.Query(statement, r.modelType, cqlUUID(id)).WithContext(ctx).Scan(&data); err != nil {
 		return result, fmt.Errorf("scylla get by id: %w", err)
 	}
 	result, err = decodeModel[T](data)

@@ -21,6 +21,8 @@ type contractModel struct {
 	Nullable *string   `json:"nullable"`
 }
 
+type queryContextKey struct{}
+
 var (
 	_ seedworksrepository.ReadRepository[contractModel] = (*ReadRepository[contractModel])(nil)
 	_ seedworksrepository.ReadModelStore[contractModel] = (*ReadModelStore[contractModel])(nil)
@@ -55,7 +57,7 @@ func TestReadRepositoryGetByIDUsesModelTypeAndID(t *testing.T) {
 		return nil
 	}}
 	session := newFakeSession(t, query)
-	ctx := context.WithValue(context.Background(), struct{}{}, "query context")
+	ctx := context.WithValue(context.Background(), queryContextKey{}, "query context")
 	repo := newReadRepository[contractModel](session, DefaultOptions(), "messages", nil)
 
 	got, err := repo.GetByIDAsync(ctx, id)
@@ -67,7 +69,7 @@ func TestReadRepositoryGetByIDUsesModelTypeAndID(t *testing.T) {
 	}
 	session.assertDrained()
 	assertCQL(t, query.statement, `SELECT data FROM "read_models"."projections" WHERE model_type = ? AND id = ?`)
-	if !reflect.DeepEqual(query.values, []any{"messages", id}) {
+	if !reflect.DeepEqual(query.values, []any{"messages", cqlUUID(id)}) {
 		t.Errorf("bind values = %#v, want model type and id", query.values)
 	}
 	if query.ctx != ctx {

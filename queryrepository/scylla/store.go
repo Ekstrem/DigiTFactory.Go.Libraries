@@ -149,7 +149,7 @@ func (s *storeCore) configuration() (Options, string, error) {
 func (s *storeCore) upsertUnversioned(ctx context.Context, table string, id uuid.UUID, data string) error {
 	statement := fmt.Sprintf(`INSERT INTO %s (model_type, id, data, version, updated_at)
 		VALUES (?, ?, ?, NULL, toTimestamp(now()))`, table)
-	if err := s.session.Query(statement, s.modelType, id, data).WithContext(ctx).Exec(); err != nil {
+	if err := s.session.Query(statement, s.modelType, cqlUUID(id), data).WithContext(ctx).Exec(); err != nil {
 		return fmt.Errorf("scylla upsert: %w", err)
 	}
 	return nil
@@ -158,7 +158,7 @@ func (s *storeCore) upsertUnversioned(ctx context.Context, table string, id uuid
 func (s *storeCore) upsertVersioned(ctx context.Context, table string, serial gocql.SerialConsistency, id uuid.UUID, version int64, data string) error {
 	insert := fmt.Sprintf(`INSERT INTO %s (model_type, id, data, version, updated_at)
 		VALUES (?, ?, ?, ?, toTimestamp(now())) IF NOT EXISTS`, table)
-	applied, err := s.session.Query(insert, s.modelType, id, data, version).
+	applied, err := s.session.Query(insert, s.modelType, cqlUUID(id), data, version).
 		WithContext(ctx).
 		SerialConsistency(serial).
 		MapScanCAS(make(map[string]any))
@@ -172,7 +172,7 @@ func (s *storeCore) upsertVersioned(ctx context.Context, table string, serial go
 	update := fmt.Sprintf(`UPDATE %s SET data = ?, version = ?, updated_at = toTimestamp(now())
 		WHERE model_type = ? AND id = ? IF version < ?`, table)
 	var currentVersion *int64
-	applied, err = s.session.Query(update, data, version, s.modelType, id, version).
+	applied, err = s.session.Query(update, data, version, s.modelType, cqlUUID(id), version).
 		WithContext(ctx).
 		SerialConsistency(serial).
 		ScanCAS(&currentVersion)
@@ -184,14 +184,14 @@ func (s *storeCore) upsertVersioned(ctx context.Context, table string, serial go
 		if currentVersion != nil {
 			current = *currentVersion
 		}
-		return fmt.Errorf("%w: model type %q id %s supplied version %d current version %v", ErrVersionConflict, s.modelType, id, version, current)
+		return fmt.Errorf("%w: model type %q id %s supplied version %d current version %v", ErrVersionConflict, s.modelType, cqlUUID(id), version, current)
 	}
 	return nil
 }
 
 func (s *storeCore) delete(ctx context.Context, table string, id uuid.UUID) error {
 	statement := fmt.Sprintf(`DELETE FROM %s WHERE model_type = ? AND id = ?`, table)
-	if err := s.session.Query(statement, s.modelType, id).WithContext(ctx).Exec(); err != nil {
+	if err := s.session.Query(statement, s.modelType, cqlUUID(id)).WithContext(ctx).Exec(); err != nil {
 		return fmt.Errorf("scylla delete: %w", err)
 	}
 	return nil

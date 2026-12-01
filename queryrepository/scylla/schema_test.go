@@ -137,7 +137,7 @@ func TestMigrateLegacySchemaCopiesOnlyExplicitLegacyRows(t *testing.T) {
 	session.assertDrained()
 	assertCQL(t, selectRows.statement, `SELECT id, model_type, data, updated_at FROM "read_models"."legacy_projections"`)
 	assertCQL(t, insert.statement, `INSERT INTO "read_models"."projections" (model_type, id, data, version, updated_at) VALUES (?, ?, ?, NULL, ?) IF NOT EXISTS`)
-	if len(insert.values) != 4 || insert.values[0] != "messages" || insert.values[1] != id || insert.values[2] != data || insert.values[3] != updatedAt {
+	if len(insert.values) != 4 || insert.values[0] != "messages" || insert.values[1] != cqlUUID(id) || insert.values[2] != data || insert.values[3] != updatedAt {
 		t.Errorf("migration insert values = %#v", insert.values)
 	}
 	if insert.serialConsistency == 0 {

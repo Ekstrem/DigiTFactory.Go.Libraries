@@ -96,21 +96,21 @@ func TestIntegrationCRUDTwoModelTypesAndExplicitLateReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	nullID := uuid.New()
-	if err := session.Query(fmt.Sprintf(`INSERT INTO %s (model_type, id, data) VALUES (?, ?, NULL)`, table), "messages", nullID).WithContext(ctx).Exec(); err != nil {
+	if err := session.Query(fmt.Sprintf(`INSERT INTO %s (model_type, id, data) VALUES (?, ?, NULL)`, table), "messages", cqlUUID(nullID)).WithContext(ctx).Exec(); err != nil {
 		t.Fatalf("insert CQL NULL fixture: %v", err)
 	}
 	if _, err := messages.GetByIDAsync(ctx, nullID); !errors.Is(err, ErrNullData) {
 		t.Fatalf("CQL NULL error = %v", err)
 	}
 	invalidID := uuid.New()
-	if err := session.Query(fmt.Sprintf(`INSERT INTO %s (model_type, id, data) VALUES (?, ?, ?)`, table), "messages", invalidID, "{broken").WithContext(ctx).Exec(); err != nil {
+	if err := session.Query(fmt.Sprintf(`INSERT INTO %s (model_type, id, data) VALUES (?, ?, ?)`, table), "messages", cqlUUID(invalidID), "{broken").WithContext(ctx).Exec(); err != nil {
 		t.Fatalf("insert invalid JSON fixture: %v", err)
 	}
 	if _, err := messages.GetByIDAsync(ctx, invalidID); err == nil {
 		t.Fatal("invalid JSON was accepted")
 	}
 	nullJSONID := uuid.New()
-	if err := session.Query(fmt.Sprintf(`INSERT INTO %s (model_type, id, data) VALUES (?, ?, 'null')`, table), "messages", nullJSONID).WithContext(ctx).Exec(); err != nil {
+	if err := session.Query(fmt.Sprintf(`INSERT INTO %s (model_type, id, data) VALUES (?, ?, 'null')`, table), "messages", cqlUUID(nullJSONID)).WithContext(ctx).Exec(); err != nil {
 		t.Fatalf("insert JSON null fixture: %v", err)
 	}
 	pointerRepository := NewReadRepository[*integrationReadModel](session, opts, "messages", nil)
@@ -293,7 +293,7 @@ func TestIntegrationLegacySchemaDetectionAndExplicitMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := session.Query(fmt.Sprintf(`INSERT INTO %s (id, data, model_type, updated_at) VALUES (?, ?, ?, toTimestamp(now()))`, legacyTable), model.ID, string(data), "messages").WithContext(ctx).Exec(); err != nil {
+		if err := session.Query(fmt.Sprintf(`INSERT INTO %s (id, data, model_type, updated_at) VALUES (?, ?, ?, toTimestamp(now()))`, legacyTable), cqlUUID(model.ID), string(data), "messages").WithContext(ctx).Exec(); err != nil {
 			t.Fatalf("insert legacy fixture %s: %v", model.ID, err)
 		}
 	}

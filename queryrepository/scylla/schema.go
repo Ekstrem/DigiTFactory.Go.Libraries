@@ -266,7 +266,7 @@ func migrateLegacySchema(ctx context.Context, session cqlSession, opts Options, 
 			updatedAtValue = *updatedAt
 		}
 		existing := make(map[string]any)
-		applied, err := session.Query(insertStatement, modelType, id, *data, updatedAtValue).
+		applied, err := session.Query(insertStatement, modelType, cqlUUID(id), *data, updatedAtValue).
 			WithContext(ctx).
 			SerialConsistency(opts.SerialConsistency).
 			MapScanCAS(existing)
