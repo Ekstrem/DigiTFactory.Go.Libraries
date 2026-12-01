@@ -15,6 +15,7 @@ type BusinessOperationSpecification interface {
 	Reason() string
 
 	// DomainResult возвращает результат бизнес-операции в случае непройденной спецификации.
+	// Exception обозначает утверждение, WithWarnings — обычный валидатор.
 	DomainResult() result.DomainOperationResult
 }
 

@@ -6,25 +6,200 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_call:
 
 jobs:
-  build-and-test:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
-
+          go-version-file: go.mod
       - name: Download dependencies
         run: go mod download
-
+      - name: Verify module dependencies
+        run: go mod verify
+      - name: Check module files are tidy
+        run: go mod tidy -diff
+      - name: Check formatting
+        shell: bash
+        run: |
+          mapfile -t files < <(git ls-files '*.go')
+          unformatted=$(gofmt -l "${files[@]}")
+          if [[ -n "$unformatted" ]]; then
+            printf 'Unformatted Go files:\n%s\n' "$unformatted"
+            exit 1
+          fi
       - name: Build all packages
         run: go build ./...
+      - name: Vet all packages
+        run: go vet ./...
+      - name: Run tests and retain JSON evidence
+        run: go test -count=1 -json ./... > go-test.json
+      - name: Verify required tests executed without skips
+        run: python scripts/verify_go_tests.py --events go-test.json --manifest test-manifest.json
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-${{ github.sha }}
+          path: go-test.json
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Run tests
-        run: go test -race ./...
+  race:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run real tests with race detector
+        run: go test -race -count=1 ./...
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: [5432:5432]
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DTF_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run real PostgreSQL contract suites
+        run: go test -tags=integration -count=1 ./commandrepository/postgres ./queryrepository/postgres ./eventbus/postgres
+
+  redis-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7
+        ports: [6379:6379]
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    env:
+      DTF_TEST_REDIS: 127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run real Redis contract suite
+        run: go test -tags=integration -count=1 ./queryrepository/redis
+
+  mongo-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mongo:
+        image: mongo:7
+        env:
+          MONGO_INITDB_ROOT_USERNAME: root
+          MONGO_INITDB_ROOT_PASSWORD: root
+        ports: [27017:27017]
+        options: >-
+          --health-cmd="mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      DTF_TEST_MONGO: mongodb://root:root@127.0.0.1:27017/admin?replicaSet=rs0&directConnection=true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize and wait for Mongo replica-set primary
+        shell: bash
+        run: |
+          docker exec mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'try { rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]}); } catch (e) { if (!e.message.includes("already initialized")) { throw e; } }'
+          for attempt in {1..60}; do
+            if docker exec mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'rs.status().myState === 1' | grep -q true; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec mongo mongosh --quiet -u root -p root --authenticationDatabase admin --eval 'if (rs.status().myState !== 1) { quit(1); }'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run real MongoDB contract suite
+        run: go test -tags=integration -count=1 ./commandrepository/mongo
+
+  kafka-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      kafka:
+        image: bitnami/kafka:3.7
+        ports: [9092:9092]
+        env:
+          KAFKA_KRAFT_CLUSTER_ID: MkU3OEVBNTcwNTJENDM2QkE
+          KAFKA_CFG_NODE_ID: 1
+          KAFKA_CFG_PROCESS_ROLES: controller,broker
+          KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+          KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_CFG_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+          KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "true"
+          KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          ALLOW_PLAINTEXT_LISTENER: "yes"
+        options: >-
+          --health-cmd="kafka-topics.sh --bootstrap-server localhost:9092 --list"
+          --health-interval=10s
+          --health-timeout=10s
+          --health-retries=30
+    env:
+      DTF_TEST_KAFKA: 127.0.0.1:9092
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run real Kafka contract suite
+        run: go test -tags=integration -count=1 ./eventbus/kafka
+
+  scylla-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      scylla:
+        image: scylladb/scylla:6.2
+        ports: [9042:9042]
+        options: >-
+          --health-cmd="cqlsh -e 'SELECT release_version FROM system.local'"
+          --health-interval=10s
+          --health-timeout=10s
+          --health-retries=40
+    env:
+      DTF_TEST_SCYLLA: 127.0.0.1:9042
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run real ScyllaDB contract suite
+        run: go test -tags=integration -count=1 ./queryrepository/scylla
 
   lint:
     runs-on: ubuntu-latest
@@ -32,19 +207,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
-      - uses: golangci/golangci-lint-action@v4
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v6
         with:
-          version: latest
+          version: v1.62.2
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-and-test, lint]
+    needs: [verify, race, postgres-integration, redis-integration, mongo-integration, kafka-integration, scylla-integration, lint]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
-      - name: Index on proxy.golang.org
+          go-version-file: go.mod
+      - name: Prove release source is the tested clean revision
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          test -z "$(git status --porcelain)"
+          test "$(git describe --tags --exact-match HEAD)" = "${GITHUB_REF_NAME}"
+      - name: Index the exact tested Go module revision
         run: GOPROXY=https://proxy.golang.org GO111MODULE=on go list -m github.com/Ekstrem/DigiTFactory.Go.Libraries@${GITHUB_REF_NAME}

@@ -26,3 +26,18 @@ type EventStoreRepository interface {
 	// GetEventCount возвращает количество событий для агрегата.
 	GetEventCount(ctx context.Context, id uuid.UUID) (int, error)
 }
+
+// ExpectedVersionEventStoreRepository is an additive optimistic-append
+// capability. It is separate from EventStoreRepository so existing external
+// implementations remain source-compatible.
+type ExpectedVersionEventStoreRepository interface {
+	// SaveEventExpected atomically locks the aggregate stream, verifies that
+	// COALESCE(MAX(version), 0) equals expectedVersion, and inserts the entry.
+	SaveEventExpected(ctx context.Context, entry *DomainEventEntry, expectedVersion int64) error
+}
+
+// EventHistoryRepository exposes full ordered history through a resulting
+// version (inclusive). GetByIDAndVersion remains the exact raw-event lookup.
+type EventHistoryRepository interface {
+	GetByIDThroughVersion(ctx context.Context, id uuid.UUID, version int64) ([]DomainEventEntry, error)
+}
