@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gocql/gocql"
 	"github.com/google/uuid"
 )
 
@@ -122,7 +123,7 @@ func TestMigrateLegacySchemaCopiesOnlyExplicitLegacyRows(t *testing.T) {
 	data := `{"id":"` + id.String() + `","text":"Привет 🌍","nullable":null}`
 	updatedAt := time.Unix(123, 0).UTC()
 	sourceRows := &fakeIter{rows: []func(...any) error{func(dest ...any) error {
-		*(dest[0].(*uuid.UUID)) = id
+		*(dest[0].(*gocql.UUID)) = gocql.UUID(id)
 		*(dest[1].(*string)) = "messages"
 		*(dest[2].(**string)) = &data
 		*(dest[3].(**time.Time)) = &updatedAt
@@ -149,7 +150,7 @@ func TestMigrateLegacySchemaRejectsConflictWithoutOverwriting(t *testing.T) {
 	id := uuid.New()
 	data := `{"value":1}`
 	sourceRows := &fakeIter{rows: []func(...any) error{func(dest ...any) error {
-		*(dest[0].(*uuid.UUID)) = id
+		*(dest[0].(*gocql.UUID)) = gocql.UUID(id)
 		*(dest[1].(*string)) = "messages"
 		*(dest[2].(**string)) = &data
 		*(dest[3].(**time.Time)) = nil
@@ -174,7 +175,7 @@ func TestMigrateLegacySchemaSkipsIdenticalTargetWithoutDependingOnNULLMapEncodin
 	id := uuid.New()
 	data := `{"value":1}`
 	sourceRows := &fakeIter{rows: []func(...any) error{func(dest ...any) error {
-		*(dest[0].(*uuid.UUID)) = id
+		*(dest[0].(*gocql.UUID)) = gocql.UUID(id)
 		*(dest[1].(*string)) = "messages"
 		*(dest[2].(**string)) = &data
 		*(dest[3].(**time.Time)) = nil

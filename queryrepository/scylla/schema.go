@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/gocql/gocql"
-	"github.com/google/uuid"
 )
 
 // InitializeSchema preserves the original no-context initializer. New code
@@ -245,7 +244,7 @@ func migrateLegacySchema(ctx context.Context, session cqlSession, opts Options, 
 	insertStatement := fmt.Sprintf(`INSERT INTO %s (model_type, id, data, version, updated_at)
 		VALUES (?, ?, ?, NULL, ?) IF NOT EXISTS`, targetTable)
 	for {
-		var id uuid.UUID
+		var id gocql.UUID
 		var modelType string
 		var data *string
 		var updatedAt *time.Time
@@ -266,7 +265,7 @@ func migrateLegacySchema(ctx context.Context, session cqlSession, opts Options, 
 			updatedAtValue = *updatedAt
 		}
 		existing := make(map[string]any)
-		applied, err := session.Query(insertStatement, modelType, cqlUUID(id), *data, updatedAtValue).
+		applied, err := session.Query(insertStatement, modelType, id, *data, updatedAtValue).
 			WithContext(ctx).
 			SerialConsistency(opts.SerialConsistency).
 			MapScanCAS(existing)
