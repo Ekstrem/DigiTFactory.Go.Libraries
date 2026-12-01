@@ -1,0 +1,19 @@
+{
+  "requiredPackages": [
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/commandrepository/postgres",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/commandrepository/mongo",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/eventbus/inmemory",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/eventbus/kafka",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/eventbus/postgres",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/queryrepository/postgres",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/queryrepository/redis",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/queryrepository/scylla",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/characteristics",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/events",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/invariants",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/reactive",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/result",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/serialization",
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/tacticalpatterns"
+  ]
+}

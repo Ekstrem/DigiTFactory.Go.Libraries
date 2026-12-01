@@ -25,3 +25,15 @@ type EventBus interface {
 	EventBusProducer
 	EventBusConsumer
 }
+
+// DurableEventBus описывает шину событий с durable-обработчиками.
+// Durable-обработчики вызываются последовательно до projection/general-подписчиков.
+type DurableEventBus interface {
+	EventBus
+
+	// SubscribeDurable подписывает durable-обработчик на события ограниченного контекста.
+	SubscribeDurable(boundedContext string, handler DomainEventHandler)
+
+	// UnsubscribeDurable отписывает durable-обработчик от событий ограниченного контекста.
+	UnsubscribeDurable(boundedContext string, handler DomainEventHandler)
+}
