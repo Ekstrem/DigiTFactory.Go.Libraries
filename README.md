@@ -97,18 +97,18 @@ seedworks/
 | `queryrepository/redis` | Redis | `go-redis/v9` |
 | `queryrepository/scylla` | ScyllaDB / Cassandra | `gocql` |
 
-## Статус текущего worktree
+## Статус текущего PR
 
-Новые изменения сначала имеют только **local/current-worktree evidence** и не относятся к `@latest`
-до публикации проверенной ревизии.
+Изменения относятся к конкретному PR/SHA и не относятся к `@latest` до отдельно авторизованной публикации.
+Наличие green local/hosted tests не означает release или поддержку распределённого профиля.
 
-- **Core:** SeedWorks + InMemory + PostgreSQL FullEventSourcing + mapped Read Store + Rebuild имеют
-  локальные unit и реальные PostgreSQL suites, включая двунаправленный внешний .NET Npgsql oracle.
-- **Postgres Outbox:** experimental — typed producer/consumer, `PublishTx`, failed-handler retry,
-  concurrent claim и Stop проверены на реальном PG; внешние side effects не exactly-once, а Cqrs/Ceqrs
-  generated profile не считается проверенным.
-- **Не выбирать как verified:** SnapshotAfterN, StateOnly, Kafka, Mongo, Redis, Scylla и распределённые
-  Cqrs/Ceqrs требуют собственных real-infrastructure и profile gates. Наличие пакета не означает поддержку.
+- **Core:** SeedWorks + InMemory + PostgreSQL FullEventSourcing + mapped Read Store + Rebuild имеют unit,
+  Linux race и real-PostgreSQL CI gates, включая двунаправленный внешний .NET Npgsql oracle на чистой БД.
+- **Experimental adapters:** Postgres Outbox, SnapshotAfterN, StateOnly, Kafka, MongoDB, Redis и Scylla
+  проходят собственные real-service CI suites. Они не становятся verified/release-ready автоматически:
+  сохраняются ограничения по exactly-once, tombstones, backfill, live-write coordination и legacy migration.
+- **Не выбирать как verified:** распределённые Cqrs/Ceqrs и любой generated distributed profile требуют
+  отдельного end-to-end доказательства. Наличие пакета или зелёного adapter job не означает поддержку профиля.
 
 ## Быстрый старт
 
@@ -170,11 +170,13 @@ Pipeline запускается автоматически на push в `main`, 
 2. **Race** — отдельный Linux `go test -race -count=1 ./...` с CGO.
 3. **PostgreSQL integration** — реальный PG16 для `commandrepository/postgres`,
    `queryrepository/postgres` и `eventbus/postgres`, без skip.
-4. **Lint** — закреплённая версия golangci-lint и `.golangci.yml`, не `latest`.
-5. **Release** — только после всех required jobs, из того же чистого source revision/tag.
+4. **Other real services** — Redis, MongoDB replica set, Kafka KRaft и ScyllaDB имеют отдельные required jobs.
+5. **Lint** — закреплённая версия golangci-lint и `.golangci.yml`, не `latest`.
+6. **Release** — только после всех required jobs, из того же чистого source revision/tag и только при
+   отдельном разрешении на публикацию.
 
-Наличие workflow не является отчётом об уже зелёном CI текущего незакоммиченного worktree.
-Перед использованием новых API фиксируйте проверенную ревизию и повторяйте эти gates.
+Наличие workflow не равно PASS: проверяйте фактический run и точный SHA. Перед использованием новых API
+фиксируйте проверенную ревизию и повторяйте эти gates.
 
 ### Публикация новой версии
 
