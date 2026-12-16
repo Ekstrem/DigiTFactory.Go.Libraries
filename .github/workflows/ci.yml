@@ -35,6 +35,19 @@ jobs:
         run: go build ./...
       - name: Vet all packages
         run: go vet ./...
+      - name: Verify and test QG tools module
+        working-directory: tools/qg
+        shell: bash
+        run: |
+          go mod verify
+          go mod tidy -diff
+          go vet ./...
+          go test -count=1 ./...
+          go build -o "$RUNNER_TEMP/dtfqg" ./cmd/dtfqg
+      - name: Run QG analyzers through go vet
+        run: go vet "-vettool=${RUNNER_TEMP}/dtfqg" ./seedworks/...
+      - name: Enforce QG analyzer diagnostics on SeedWorks
+        run: "${RUNNER_TEMP}/dtfqg" ./seedworks/...
       - name: Run tests and retain JSON evidence
         run: go test -count=1 -json ./... > go-test.json
       - name: Verify required tests executed without skips
@@ -58,6 +71,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Run real tests with race detector
+        run: go test -race -count=1 ./...
+      - name: Run QG tools tests with race detector
+        working-directory: tools/qg
         run: go test -race -count=1 ./...
 
   postgres-integration:

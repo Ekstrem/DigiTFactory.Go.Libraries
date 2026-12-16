@@ -1,6 +1,7 @@
 package events
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -145,6 +146,31 @@ func TestNewDomainEventFromResultPreservesOperationContext(t *testing.T) {
 	wantChanged := map[string]any{"changed": "after", "added": "new", "removed": nil}
 	if !reflect.DeepEqual(event.ChangedValueObjects, wantChanged) {
 		t.Errorf("changed value objects = %#v, want %#v", event.ChangedValueObjects, wantChanged)
+	}
+}
+
+func TestNewDomainEventFromResultCheckedRejectsNonPublishableResults(t *testing.T) {
+	aggregate := eventTestModel{id: uuid.New(), version: 4, valueObjects: map[string]any{}}
+	model := eventTestModel{id: aggregate.id, version: 5, valueObjects: map[string]any{"changed": true}}
+	for _, status := range []result.DomainOperationResult{result.Exception, result.DomainOperationResult(99)} {
+		t.Run(status.String(), func(t *testing.T) {
+			aggregateResult := &result.AggregateResult{
+				OperationData:  result.NewOperationData(aggregate, model),
+				BoundedContext: definition.NewBoundedContextDescription("Orders", 1),
+				ResultStatus:   status,
+				Reasons:        []string{"not publishable"},
+			}
+			event, err := NewDomainEventFromResultChecked(aggregateResult)
+			if !errors.Is(err, ErrAggregateResultNotPublishable) {
+				t.Fatalf("error = %v, want ErrAggregateResultNotPublishable", err)
+			}
+			if event != nil {
+				t.Fatalf("event = %#v, want nil for status %v", event, status)
+			}
+			if legacyEvent := NewDomainEventFromResult(aggregateResult); legacyEvent != nil {
+				t.Fatalf("legacy event = %#v, want nil for status %v", legacyEvent, status)
+			}
+		})
 	}
 }
 

@@ -156,10 +156,46 @@ func main() {
 }
 ```
 
+### Каноническая операция агрегата
+
+`Commit[T]` связывает old/new модель одного static типа и задаёт command/state стадии явно:
+
+```go
+operationResult := tacticalpatterns.Commit(actedOn, resulting, boundedContext).
+    ValidateCommand(DisplayNameRequired{}).
+    ValidateState(OrderStateConsistent{}).
+    ToAggregateResult()
+
+event, err := events.NewDomainEventFromResultChecked(operationResult)
+```
+
+Все command-спецификации вычисляются один раз; после command Exception state не вычисляется. Используйте
+`WithoutCommandValidation`, `WithoutStateAssertions` и `WithoutValidation` только как явные терминалы без
+отбрасывания зарегистрированных правил. Success/WithWarnings publishable; Exception/unknown status возвращают
+`events.ErrAggregateResultNotPublishable` и nil event. Input-aware validators хранят только неизменяемый
+приватный input и не помещают его в модель, changed VO, событие или логи.
+
 Для реального command pipeline используйте `tacticalpatterns.AggregateExecutor`: Success/WithWarnings
 публикуются только после синхронного `PublishFunc`, а Exception не публикуется. Для PostgreSQL Core
 используйте `SaveEventExpected`, domain `Rehydrator`, mapped Read Store и общий Rebuild `Apply`; их
 поведение и ограничения проверяются integration-тестами, а не этим кратким примером.
+
+### Статические QG tools
+
+Отдельный `tools/qg` module собирает `dtfqg` с 34 ограниченными анализаторами и соответствующими QG-subsets.
+Это не Roslyn parity и не замена поведенческим тестам; полный перечень, матрица и пределы каждого analyzer
+описаны в edm-go `qg-catalog.md`, `quality-gates.md` и `tools/qg/README.md`. Отдельный `packaging_test.go`
+проверяет Go-аналог QG-617 (analyzer tooling не входит в библиотечный module). QG-618 Go-структурная
+проверка находится в edm-go templates (`structure.yaml` + `check_structure.py`).
+
+CI запускает nested tests/vet/build/race, `go vet -vettool` integration smoke и прямой enforcing gate:
+
+```bash
+./dtfqg ./seedworks/...
+```
+
+Именно прямой запуск обязан завершаться без diagnostics; локально проверено, что `go vet -vettool` может
+вернуть 0 даже при JSON diagnostics, поэтому один его exit code не является достаточным доказательством.
 
 ## CI/CD
 

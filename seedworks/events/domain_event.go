@@ -13,7 +13,15 @@ import (
 
 // ErrInvalidAggregateResult указывает, что результат бизнес-операции не содержит
 // данных, необходимых для построения доменного события.
-var ErrInvalidAggregateResult = errors.New("events: invalid aggregate result")
+var (
+	// ErrInvalidAggregateResult указывает, что результат бизнес-операции не содержит
+	// данных, необходимых для построения доменного события.
+	ErrInvalidAggregateResult = errors.New("events: invalid aggregate result")
+
+	// ErrAggregateResultNotPublishable указывает, что Exception или неизвестный
+	// статус результата нельзя преобразовать в событие для публикации.
+	ErrAggregateResultNotPublishable = errors.New("events: aggregate result is not publishable")
+)
 
 // DomainEvent — доменное событие предметной области.
 type DomainEvent struct {
@@ -120,6 +128,10 @@ func NewDomainEventFromResultChecked(r *result.AggregateResult) (*DomainEvent, e
 	}
 	if isNilEventInput(r.OperationData.Model) {
 		return nil, fmt.Errorf("%w: model is nil", ErrInvalidAggregateResult)
+	}
+
+	if r.ResultStatus != result.Success && r.ResultStatus != result.WithWarnings {
+		return nil, fmt.Errorf("%w: result status %d", ErrAggregateResultNotPublishable, r.ResultStatus)
 	}
 
 	reason := ""

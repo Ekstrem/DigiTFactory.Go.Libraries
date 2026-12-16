@@ -1,0 +1,3 @@
+package dependencyregistrationfixture
+
+func RegisterDependencies() {}

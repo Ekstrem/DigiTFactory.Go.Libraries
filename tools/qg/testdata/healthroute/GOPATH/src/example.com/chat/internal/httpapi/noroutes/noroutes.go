@@ -1,0 +1,3 @@
+package noroutes
+
+func Routes() {}
