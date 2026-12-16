@@ -18,11 +18,11 @@ const (
 )
 
 var providerContractRetrievalMethodNames = map[string]struct{}{
-	"GetAggregate":           {},
-	"GetAggregateAsync":      {},
-	"GetAggregateByID":       {},
-	"GetAggregateByIDAsync":  {},
-	"GetAggregateByVersion":  {},
+	"GetAggregate":          {},
+	"GetAggregateAsync":     {},
+	"GetAggregateByID":      {},
+	"GetAggregateByIDAsync": {},
+	"GetAggregateByVersion": {},
 }
 
 var providerContractPersistenceIdentifiers = map[string]struct{}{

@@ -7,6 +7,6 @@ type Service struct {
 }
 
 func (s *Service) Run() error {
-	_ = s.provider.GetAggregateAsync() // want `QG-110.*GetAggregateAsync`
+	_ = s.provider.GetAggregateAsync()   // want `QG-110.*GetAggregateAsync`
 	return s.provider.GetAggregateByID() // want `QG-110.*GetAggregateByID`
 }
