@@ -1,6 +1,10 @@
 package result
 
-import "github.com/google/uuid"
+import (
+	"reflect"
+
+	"github.com/google/uuid"
+)
 
 // AnemicModelView предоставляет минимальный набор данных анемичной модели,
 // необходимый для построения результата операции.
@@ -44,6 +48,12 @@ func NewOperationData(aggregate, model AnemicModelView) *OperationData {
 
 // GetChangedValueObjects возвращает словарь изменившихся объект-значений.
 // Сравнивает объект-значения агрегата (до) и модели (после) и возвращает только различающиеся.
+// Ключ, который есть только в агрегате, возвращается со значением nil как маркер удаления.
+// Значения сравниваются по содержимому; метод Equal(any) bool может задавать семантическое равенство.
+//
+// Метод не создаёт снимки значений. Если агрегат и модель используют один и тот же
+// изменяемый объект, его изменение видно с обеих сторон и не может быть обнаружено.
+// В этом случае вызывающий код должен заранее сохранить независимый снимок агрегата.
 func (d *OperationData) GetChangedValueObjects() map[string]any {
 	aggregateVOs := d.Aggregate.GetValueObjects()
 	modelVOs := d.Model.GetValueObjects()
@@ -62,11 +72,60 @@ func (d *OperationData) GetChangedValueObjects() map[string]any {
 		aggVal, aggOk := aggregateVOs[key]
 		modVal, modOk := modelVOs[key]
 
-		// Если значения различаются и новое значение существует
-		if modOk && (!aggOk || aggVal != modVal) {
+		switch {
+		case !modOk:
+			// Явно фиксируем удаление ключа, чтобы оно не выглядело как отсутствие изменений.
+			changed[key] = nil
+		case !aggOk:
+			changed[key] = modVal
+		case !valueObjectsEqual(aggVal, modVal):
 			changed[key] = modVal
 		}
 	}
 
 	return changed
+}
+
+type valueObjectEqualer interface {
+	Equal(other any) bool
+}
+
+func valueObjectsEqual(aggregateValue, modelValue any) bool {
+	if aggregateValue == nil || modelValue == nil {
+		return aggregateValue == nil && modelValue == nil
+	}
+
+	aggregateType := reflect.TypeOf(aggregateValue)
+	if aggregateType != reflect.TypeOf(modelValue) {
+		return false
+	}
+
+	// Не вызываем Equal на typed nil: метод может разыменовать nil-указатель.
+	if isNilValueObject(aggregateValue) || isNilValueObject(modelValue) {
+		return reflect.DeepEqual(aggregateValue, modelValue)
+	}
+
+	if aggregateType.Comparable() && aggregateValue == modelValue {
+		return true
+	}
+
+	if equaler, ok := aggregateValue.(valueObjectEqualer); ok {
+		return equaler.Equal(modelValue)
+	}
+
+	return reflect.DeepEqual(aggregateValue, modelValue)
+}
+
+func isNilValueObject(value any) bool {
+	if value == nil {
+		return true
+	}
+
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return reflected.IsNil()
+	default:
+		return false
+	}
 }

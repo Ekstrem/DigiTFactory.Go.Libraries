@@ -1,0 +1,3 @@
+package skippedtest
+
+func RegisterDependencies() {}

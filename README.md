@@ -62,7 +62,8 @@ seedworks/
 ├── result/             # AggregateResult, OperationResult, TaskResult
 ├── monads/             # Result[T], Extensions
 ├── lifecycle/          # ValueObjectHelper
-└── reactive/           # Unsubscriber
+├── serialization/      # Typed alias registry + v1 JSON envelope + legacy fallback
+└── reactive/           # Unsubscriber и race-safe SubscriptionSet
 ```
 
 ### `eventbus/` — Реализации шины событий
@@ -96,6 +97,19 @@ seedworks/
 | `queryrepository/redis` | Redis | `go-redis/v9` |
 | `queryrepository/scylla` | ScyllaDB / Cassandra | `gocql` |
 
+## Статус текущего PR
+
+Изменения относятся к конкретному PR/SHA и не относятся к `@latest` до отдельно авторизованной публикации.
+Наличие green local/hosted tests не означает release или поддержку распределённого профиля.
+
+- **Core:** SeedWorks + InMemory + PostgreSQL FullEventSourcing + mapped Read Store + Rebuild имеют unit,
+  Linux race и real-PostgreSQL CI gates, включая двунаправленный внешний .NET Npgsql oracle на чистой БД.
+- **Experimental adapters:** Postgres Outbox, SnapshotAfterN, StateOnly, Kafka, MongoDB, Redis и Scylla
+  проходят собственные real-service CI suites. Они не становятся verified/release-ready автоматически:
+  сохраняются ограничения по exactly-once, tombstones, backfill, live-write coordination и legacy migration.
+- **Не выбирать как verified:** распределённые Cqrs/Ceqrs и любой generated distributed profile требуют
+  отдельного end-to-end доказательства. Наличие пакета или зелёного adapter job не означает поддержку профиля.
+
 ## Быстрый старт
 
 ### Определение доменного события и обработчика
@@ -107,13 +121,16 @@ import (
     "context"
     "log/slog"
 
-    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/events"
     "github.com/Ekstrem/DigiTFactory.Go.Libraries/eventbus/inmemory"
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/definition"
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/events"
+    "github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/result"
+    "github.com/google/uuid"
 )
 
 type OrderHandler struct{}
 
-func (h *OrderHandler) HandleEvent(ctx context.Context, event events.DomainEvent) error {
+func (h *OrderHandler) HandleEvent(ctx context.Context, event *events.DomainEvent) error {
     slog.Info("order event received",
         "aggregate", event.AggregateID,
         "version", event.Version,
@@ -123,22 +140,79 @@ func (h *OrderHandler) HandleEvent(ctx context.Context, event events.DomainEvent
 
 func main() {
     bus := inmemory.New(slog.Default())
-
     handler := &OrderHandler{}
-    bus.Subscribe("OrderCreated", handler)
+    // Durable handler выполняется до обычных projection handlers; его ошибка
+    // возвращается из Publish. Подписка идёт по bounded context, не по event name.
+    bus.SubscribeDurable("Orders", handler)
 
-    event := events.NewDomainEvent(/* ... */)
-    bus.Publish(context.Background(), event)
+    command := events.NewCommandToAggregateNow(uuid.New(), "CreateOrder", "@BE")
+    event := events.NewDomainEvent(
+        uuid.New(), 0, command, map[string]any{},
+        definition.NewBoundedContextDescription("Orders", 1), result.Success, "",
+    )
+    if err := bus.Publish(context.Background(), event); err != nil {
+        slog.Error("publish order event", "error", err)
+    }
 }
 ```
 
+### Каноническая операция агрегата
+
+`Commit[T]` связывает old/new модель одного static типа и задаёт command/state стадии явно:
+
+```go
+operationResult := tacticalpatterns.Commit(actedOn, resulting, boundedContext).
+    ValidateCommand(DisplayNameRequired{}).
+    ValidateState(OrderStateConsistent{}).
+    ToAggregateResult()
+
+event, err := events.NewDomainEventFromResultChecked(operationResult)
+```
+
+Все command-спецификации вычисляются один раз; после command Exception state не вычисляется. Используйте
+`WithoutCommandValidation`, `WithoutStateAssertions` и `WithoutValidation` только как явные терминалы без
+отбрасывания зарегистрированных правил. Success/WithWarnings publishable; Exception/unknown status возвращают
+`events.ErrAggregateResultNotPublishable` и nil event. Input-aware validators хранят только неизменяемый
+приватный input и не помещают его в модель, changed VO, событие или логи.
+
+Для реального command pipeline используйте `tacticalpatterns.AggregateExecutor`: Success/WithWarnings
+публикуются только после синхронного `PublishFunc`, а Exception не публикуется. Для PostgreSQL Core
+используйте `SaveEventExpected`, domain `Rehydrator`, mapped Read Store и общий Rebuild `Apply`; их
+поведение и ограничения проверяются integration-тестами, а не этим кратким примером.
+
+### Статические QG tools
+
+Отдельный `tools/qg` module собирает `dtfqg` с 34 ограниченными анализаторами и соответствующими QG-subsets.
+Это не Roslyn parity и не замена поведенческим тестам; полный перечень, матрица и пределы каждого analyzer
+описаны в edm-go `qg-catalog.md`, `quality-gates.md` и `tools/qg/README.md`. Отдельный `packaging_test.go`
+проверяет Go-аналог QG-617 (analyzer tooling не входит в библиотечный module). QG-618 Go-структурная
+проверка находится в edm-go templates (`structure.yaml` + `check_structure.py`).
+
+CI запускает nested tests/vet/build/race, `go vet -vettool` integration smoke и прямой enforcing gate:
+
+```bash
+./dtfqg ./seedworks/...
+```
+
+Именно прямой запуск обязан завершаться без diagnostics; локально проверено, что `go vet -vettool` может
+вернуть 0 даже при JSON diagnostics, поэтому один его exit code не является достаточным доказательством.
+
 ## CI/CD
 
-Pipeline запускается автоматически на push в `main` и при создании PR:
+Pipeline запускается автоматически на push в `main`, при PR и для tag `v*`:
 
-1. **Build & Test** — `go build ./...` + `go test -race ./...`
-2. **Lint** — `golangci-lint`
-3. **Release** — при пуше тега `v*` модуль индексируется на `proxy.golang.org`
+1. **Verify** — `go mod verify`, `go mod tidy -diff`, `gofmt`, `go build`, `go vet`,
+   `go test -json`; `test-manifest.json` требует реальные top-level тесты и запрещает skip.
+2. **Race** — отдельный Linux `go test -race -count=1 ./...` с CGO.
+3. **PostgreSQL integration** — реальный PG16 для `commandrepository/postgres`,
+   `queryrepository/postgres` и `eventbus/postgres`, без skip.
+4. **Other real services** — Redis, MongoDB replica set, Kafka KRaft и ScyllaDB имеют отдельные required jobs.
+5. **Lint** — закреплённая версия golangci-lint и `.golangci.yml`, не `latest`.
+6. **Release** — только после всех required jobs, из того же чистого source revision/tag и только при
+   отдельном разрешении на публикацию.
+
+Наличие workflow не равно PASS: проверяйте фактический run и точный SHA. Перед использованием новых API
+фиксируйте проверенную ревизию и повторяйте эти gates.
 
 ### Публикация новой версии
 

@@ -1,10 +1,26 @@
 package events
 
 import (
+	"errors"
+	"fmt"
+	"reflect"
+
 	"github.com/google/uuid"
 
 	"github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/definition"
 	"github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/result"
+)
+
+// ErrInvalidAggregateResult указывает, что результат бизнес-операции не содержит
+// данных, необходимых для построения доменного события.
+var (
+	// ErrInvalidAggregateResult указывает, что результат бизнес-операции не содержит
+	// данных, необходимых для построения доменного события.
+	ErrInvalidAggregateResult = errors.New("events: invalid aggregate result")
+
+	// ErrAggregateResultNotPublishable указывает, что Exception или неизвестный
+	// статус результата нельзя преобразовать в событие для публикации.
+	ErrAggregateResultNotPublishable = errors.New("events: aggregate result is not publishable")
 )
 
 // DomainEvent — доменное событие предметной области.
@@ -44,7 +60,13 @@ func (e *DomainEvent) ID() uuid.UUID { return e.AggregateID }
 func (e *DomainEvent) Version() int64 { return e.Ver }
 
 // CorrelationToken возвращает маркер корреляции команды.
-func (e *DomainEvent) CorrelationToken() uuid.UUID { return e.Command.CorrToken }
+// Для nil-события или события без команды возвращает uuid.Nil.
+func (e *DomainEvent) CorrelationToken() uuid.UUID {
+	if e == nil || e.Command == nil {
+		return uuid.Nil
+	}
+	return e.Command.CorrToken
+}
 
 // Result возвращает результат доменной операции.
 func (e *DomainEvent) Result() result.DomainOperationResult { return e.ResultStatus }
@@ -53,6 +75,8 @@ func (e *DomainEvent) Result() result.DomainOperationResult { return e.ResultSta
 func (e *DomainEvent) Reason() string { return e.ResultReason }
 
 // NewDomainEvent создаёт доменное событие.
+// Команда и словарь изменений копируются при создании события. Копирование
+// объектов-значений внутри словаря не выполняется: они должны быть неизменяемыми.
 func NewDomainEvent(
 	id uuid.UUID,
 	version int64,
@@ -62,11 +86,17 @@ func NewDomainEvent(
 	resultStatus result.DomainOperationResult,
 	reason string,
 ) *DomainEvent {
+	var commandSnapshot *CommandToAggregateData
+	if command != nil {
+		snapshot := *command
+		commandSnapshot = &snapshot
+	}
+
 	return &DomainEvent{
 		AggregateID:         id,
 		Ver:                 version,
-		Command:             command,
-		ChangedValueObjects: changedValueObjects,
+		Command:             commandSnapshot,
+		ChangedValueObjects: snapshotChangedValueObjects(changedValueObjects),
 		BoundedContextName:  description.ContextName,
 		ContextName:         description.ContextName,
 		MsVersion:           description.MicroserviceVersion,
@@ -76,7 +106,34 @@ func NewDomainEvent(
 }
 
 // NewDomainEventFromResult создаёт доменное событие из результата бизнес-операции.
+// Для неполных входных данных возвращает nil. Используйте
+// NewDomainEventFromResultChecked, чтобы получить причину ошибки.
 func NewDomainEventFromResult(r *result.AggregateResult) *DomainEvent {
+	event, _ := NewDomainEventFromResultChecked(r)
+	return event
+}
+
+// NewDomainEventFromResultChecked создаёт доменное событие из результата
+// бизнес-операции и возвращает ошибку для nil-результата, nil-данных операции,
+// nil-агрегата или nil-модели (включая типизированные nil в интерфейсах).
+func NewDomainEventFromResultChecked(r *result.AggregateResult) (*DomainEvent, error) {
+	if r == nil {
+		return nil, fmt.Errorf("%w: result is nil", ErrInvalidAggregateResult)
+	}
+	if r.OperationData == nil {
+		return nil, fmt.Errorf("%w: operation data is nil", ErrInvalidAggregateResult)
+	}
+	if isNilEventInput(r.OperationData.Aggregate) {
+		return nil, fmt.Errorf("%w: aggregate is nil", ErrInvalidAggregateResult)
+	}
+	if isNilEventInput(r.OperationData.Model) {
+		return nil, fmt.Errorf("%w: model is nil", ErrInvalidAggregateResult)
+	}
+
+	if r.ResultStatus != result.Success && r.ResultStatus != result.WithWarnings {
+		return nil, fmt.Errorf("%w: result status %d", ErrAggregateResultNotPublishable, r.ResultStatus)
+	}
+
 	reason := ""
 	if len(r.Reasons) > 0 {
 		reason = r.Reasons[0]
@@ -97,5 +154,29 @@ func NewDomainEventFromResult(r *result.AggregateResult) *DomainEvent {
 		r.BoundedContext,
 		r.ResultStatus,
 		reason,
-	)
+	), nil
+}
+
+func snapshotChangedValueObjects(changed map[string]any) map[string]any {
+	if changed == nil {
+		return nil
+	}
+	snapshot := make(map[string]any, len(changed))
+	for name, value := range changed {
+		snapshot[name] = value
+	}
+	return snapshot
+}
+
+func isNilEventInput(value any) bool {
+	if value == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return reflected.IsNil()
+	default:
+		return false
+	}
 }

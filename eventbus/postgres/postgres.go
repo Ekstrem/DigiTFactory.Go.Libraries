@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/Ekstrem/DigiTFactory.Go.Libraries/seedworks/events"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -24,8 +25,16 @@ func New(pool *pgxpool.Pool, options Options, logger *slog.Logger) *EventBus {
 }
 
 // Publish публикует доменное событие в outbox таблицу.
+// On success it guarantees only the outbox insert, not atomicity with a separate
+// Event Store/state write. Use PublishTx for caller-transaction atomicity.
 func (b *EventBus) Publish(ctx context.Context, event *events.DomainEvent) error {
 	return b.producer.Publish(ctx, event)
+}
+
+// PublishTx inserts an outbox event using the caller's transaction. The caller
+// retains control of Commit/Rollback; use the same tx for Event Store/state writes.
+func (b *EventBus) PublishTx(ctx context.Context, tx pgx.Tx, event *events.DomainEvent) error {
+	return b.producer.PublishTx(ctx, tx, event)
 }
 
 // PublishAsync публикует доменное событие в outbox таблицу.
@@ -43,9 +52,9 @@ func (b *EventBus) Unsubscribe(boundedContext string, handler events.DomainEvent
 	b.consumer.Unsubscribe(boundedContext, handler)
 }
 
-// StartConsuming запускает polling outbox таблицы.
-func (b *EventBus) StartConsuming(ctx context.Context) {
-	b.consumer.StartConsuming(ctx)
+// StartConsuming initializes the outbox and starts polling it.
+func (b *EventBus) StartConsuming(ctx context.Context) error {
+	return b.consumer.StartConsuming(ctx)
 }
 
 // Stop останавливает polling.

@@ -1,0 +1,14 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func handler(http.ResponseWriter, *http.Request) {}
+
+func Routes(r chi.Router) {
+	r.Get("/hc", handler)
+	r.Post("/messages", handler)
+}
