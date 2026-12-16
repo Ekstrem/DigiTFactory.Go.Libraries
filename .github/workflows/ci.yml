@@ -47,7 +47,7 @@ jobs:
       - name: Run QG analyzers through go vet
         run: go vet "-vettool=${RUNNER_TEMP}/dtfqg" ./seedworks/...
       - name: Enforce QG analyzer diagnostics on SeedWorks
-        run: "${RUNNER_TEMP}/dtfqg" ./seedworks/...
+        run: '"${RUNNER_TEMP}/dtfqg" ./seedworks/...'
       - name: Run tests and retain JSON evidence
         run: go test -count=1 -json ./... > go-test.json
       - name: Verify required tests executed without skips
